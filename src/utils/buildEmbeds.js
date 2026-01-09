@@ -7,7 +7,6 @@ function buildReviewEmbed(payload) {
     playerId,
     phone,
     receiverDisplay,
-    proofImageUrl,
     createdAt,
   } = payload;
 
@@ -25,8 +24,7 @@ function buildReviewEmbed(payload) {
         value: `<t:${Math.floor(createdAt / 1000)}:f>`,
         inline: true,
       }
-    )
-    .setImage(proofImageUrl);
+    );
 }
 
 function buildResultEmbed(payload, status, reviewerId) {
@@ -34,20 +32,20 @@ function buildResultEmbed(payload, status, reviewerId) {
 
   if (status === "approved") {
     base.setColor(0x2ecc71);
-    base.setFooter({ text: `Aprovado por ${reviewerId}` });
     base.addFields({
       name: "Status",
       value: `Aprovado por <@${reviewerId}>`,
       inline: false,
     });
+    base.setFooter({ text: "Aprovado" });
   } else {
     base.setColor(0xe74c3c);
-    base.setFooter({ text: `Reprovado por ${reviewerId}` });
     base.addFields({
       name: "Status",
       value: `Reprovado por <@${reviewerId}>`,
       inline: false,
     });
+    base.setFooter({ text: "Reprovado" });
   }
 
   return base;

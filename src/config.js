@@ -1,5 +1,11 @@
 require("dotenv").config();
 
+function asBool(v, def = false) {
+  if (v === undefined || v === null) return def;
+  const s = String(v).trim().toLowerCase();
+  return s === "true" || s === "1" || s === "yes" || s === "y";
+}
+
 module.exports = {
   token: process.env.DISCORD_TOKEN,
 
@@ -10,7 +16,9 @@ module.exports = {
 
   reviewerRoleId: process.env.REVIEWER_ROLE_ID,
 
-  requireReview:
-    String(process.env.REQUIRE_REVIEW ?? "true").toLowerCase() === "true",
-  proofTimeoutSeconds: Number(process.env.PROOF_TIMEOUT_SECONDS ?? 180),
+  requireReview: asBool(process.env.REQUIRE_REVIEW, true),
+  proofTimeoutSeconds: Number(process.env.PROOF_TIMEOUT_SECONDS || 180),
+
+  // ✅ novo
+  vaultChannelId: process.env.FARM_VAULT_CHANNEL_ID,
 };

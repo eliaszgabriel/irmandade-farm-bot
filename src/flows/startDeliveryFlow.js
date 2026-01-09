@@ -6,7 +6,7 @@ const {
 const { resolveReceiver } = require("../utils/parseUser");
 const { collectProofImage } = require("./collectProofImage");
 const { sendForReview } = require("./sendForReview");
-const { buildReviewEmbed } = require("../utils/buildEmbeds");
+const { saveToVault } = require("./saveToVault");
 
 function newId() {
   return crypto.randomBytes(6).toString("hex");
@@ -22,7 +22,6 @@ async function startDeliveryFlow({ interaction, config, client }) {
   const submissionId = newId();
   const receiver = await resolveReceiver(guild, receiverRaw);
 
-  // Responde rápido pro modal não expirar
   await interaction.reply({
     ephemeral: true,
     content:
@@ -39,6 +38,11 @@ async function startDeliveryFlow({ interaction, config, client }) {
     receiverDisplay: receiver.display,
 
     proofImageUrl: null,
+    proofFileName: null,
+
+    // ✅ vault
+    vaultImageUrl: null,
+    vaultMessageId: null,
 
     status: "collecting_proof",
     createdAt: Date.now(),
@@ -48,7 +52,7 @@ async function startDeliveryFlow({ interaction, config, client }) {
 
   createSubmission(payload);
 
-  const { thread, imageUrl } = await collectProofImage({
+  const { thread, imageUrl, fileName } = await collectProofImage({
     channel: interaction.channel,
     user: interaction.user,
     submissionId,
@@ -60,27 +64,64 @@ async function startDeliveryFlow({ interaction, config, client }) {
     return;
   }
 
+  // ✅ checkpoints pra você ver onde para
+  await thread.send("Checklist: imagem capturada. Salvando em cofre...");
+
+  let vault;
+  try {
+    vault = await saveToVault({
+      client,
+      vaultChannelId: config.vaultChannelId,
+      imageUrl,
+      fileName: fileName || "prova.png",
+      submissionId,
+      authorId: interaction.user.id,
+    });
+  } catch (err) {
+    console.error("[VAULT_ERROR]", err);
+    await thread.send("Falha ao salvar a imagem no cofre. Avise a staff.");
+    updateSubmission(submissionId, { status: "vault_error" });
+    return;
+  }
+
+  await thread.send(
+    "Checklist: imagem salva no cofre. Encaminhando para conferência..."
+  );
+
   const updated = updateSubmission(submissionId, {
     proofImageUrl: imageUrl,
+    proofFileName: vault.vaultFileName || fileName || "prova.png",
+    vaultImageUrl: vault.vaultImageUrl,
+    vaultMessageId: vault.vaultMessageId,
     status: config.requireReview ? "pending_review" : "approved_auto",
   });
 
-  if (config.requireReview) {
-    await sendForReview({
-      client,
-      reviewChannelId: config.reviewChannelId,
-      payload: updated,
-    });
+  try {
+    if (config.requireReview) {
+      await sendForReview({
+        client,
+        reviewChannelId: config.reviewChannelId,
+        payload: updated,
+      });
 
-    await thread.send("Pronto. A prova foi enviada para conferência.");
-  } else {
-    // Auto-aprova: manda direto pro log
-    const logCh = await client.channels.fetch(config.logChannelId);
-    await logCh.send({
-      content: "Entrega registrada (aprovação automática).",
-      embeds: [buildReviewEmbed(updated)],
-    });
-    await thread.send("Pronto. A entrega foi registrada automaticamente.");
+      await thread.send("Checklist: enviado para conferência com sucesso.");
+      return;
+    }
+
+    // Se você quiser aprovação automática no futuro, aqui você manda pro log direto usando vaultImageUrl
+    await thread.send(
+      "Checklist: modo automático ainda não habilitado neste build."
+    );
+  } catch (err) {
+    console.error("[FORWARD_ERROR]", err);
+    await thread.send(
+      [
+        "Recebi sua imagem, mas não consegui encaminhar para conferência.",
+        "Mesmo assim ela foi salva no cofre (não será perdida).",
+        `Protocolo: #${submissionId}`,
+      ].join("\n")
+    );
+    updateSubmission(submissionId, { status: "forward_error" });
   }
 }
 

@@ -26,13 +26,12 @@ function disabledReviewRow() {
 
 module.exports = async function interactionCreate(interaction, client, config) {
   try {
-    // Botão "Entregar farm"
+    // Botão: abrir modal
     if (interaction.isButton() && interaction.customId === IDS.deliver) {
-      const modal = buildDeliverModal();
-      return interaction.showModal(modal);
+      return interaction.showModal(buildDeliverModal());
     }
 
-    // Modal submit
+    // Modal submit: inicia fluxo
     if (interaction.isModalSubmit() && interaction.customId === MODAL_ID) {
       return startDeliveryFlow({ interaction, config, client });
     }
@@ -43,6 +42,7 @@ module.exports = async function interactionCreate(interaction, client, config) {
       interaction.customId.startsWith("farm_review_")
     ) {
       const member = interaction.member;
+
       if (!hasReviewerRole(member, config.reviewerRoleId)) {
         return interaction.reply({
           ephemeral: true,
@@ -71,33 +71,48 @@ module.exports = async function interactionCreate(interaction, client, config) {
       const approved = action.includes("approve");
       const reviewerId = interaction.user.id;
 
-      const newStatus = approved ? "approved" : "denied";
-
       const updated = updateSubmission(submissionId, {
-        status: newStatus,
+        status: approved ? "approved" : "denied",
         reviewedAt: Date.now(),
         reviewedBy: reviewerId,
       });
 
-      // Edita a mensagem da conferência (desabilita botões e muda embed)
+      const fileName = updated.proofFileName || "prova.png";
+
+      // ✅ Atualiza a mensagem de conferência e mantém a imagem (attachment://)
+      const resultEmbed = buildResultEmbed(
+        updated,
+        approved ? "approved" : "denied",
+        reviewerId
+      );
+      resultEmbed.setImage(`attachment://${fileName}`);
+
       await interaction.update({
         content: approved ? "Entrega aprovada." : "Entrega reprovada.",
-        embeds: [
-          buildResultEmbed(
-            updated,
-            approved ? "approved" : "denied",
-            reviewerId
-          ),
-        ],
+        embeds: [resultEmbed],
         components: [disabledReviewRow()],
       });
 
-      // Se aprovado, manda pro canal de log final
+      // ✅ Se aprovado, manda pro canal de logs COM imagem anexada
       if (approved) {
         const logCh = await client.channels.fetch(config.logChannelId);
+
+        // 🔥 Usa sempre a imagem do cofre (mais confiável, não some)
+        const sourceUrl = updated.vaultImageUrl || updated.proofImageUrl;
+        if (!sourceUrl) {
+          console.log(
+            "[LOG] Sem vaultImageUrl/proofImageUrl para anexar no log:",
+            updated.submissionId
+          );
+        }
+
+        const logEmbed = buildResultEmbed(updated, "approved", reviewerId);
+        logEmbed.setImage(`attachment://${fileName}`);
+
         await logCh.send({
           content: "Entrega aprovada e registrada.",
-          embeds: [buildResultEmbed(updated, "approved", reviewerId)],
+          embeds: [logEmbed],
+          files: sourceUrl ? [{ attachment: sourceUrl, name: fileName }] : [],
         });
       }
 
@@ -105,9 +120,10 @@ module.exports = async function interactionCreate(interaction, client, config) {
     }
   } catch (err) {
     console.error(err);
+
     if (interaction.isRepliable()) {
       const msg =
-        "Deu um erro interno ao processar essa ação. Verifique o console/log do bot.";
+        "Deu um erro interno ao processar essa ação. Verifique o log do bot.";
       if (interaction.deferred || interaction.replied) {
         return interaction
           .followUp({ ephemeral: true, content: msg })
